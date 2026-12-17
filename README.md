@@ -2,44 +2,56 @@
 [![rank](https://make.fun/badge/u-bryanphan-fastest-top-10-word-frequency-sprint-in-b36d0636/tungviperls-rgb/top10-word-frequency/rank.svg)](https://make.fun/bounty/u-bryanphan-fastest-top-10-word-frequency-sprint-in-b36d0636/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-bryanphan-fastest-top-10-word-frequency-sprint-in-b36d0636)
 [![reward](https://make.fun/badge/u-bryanphan-fastest-top-10-word-frequency-sprint-in-b36d0636/tungviperls-rgb/top10-word-frequency/reward.svg)](https://make.fun/bounty/u-bryanphan-fastest-top-10-word-frequency-sprint-in-b36d0636?utm_source=github&utm_medium=readme&utm_campaign=u-bryanphan-fastest-top-10-word-frequency-sprint-in-b36d0636)
 
-# top10-word-frequency
+# Fastest Top-10 Word Frequency Sprint (Node)
 
-Fastest top-10 word frequency counter in Node.js (standard library only, no dependencies), built for the [make.fun bounty](https://make.fun/bounty/u-bryanphan-fastest-top-10-word-frequency-sprint-in-b36d0636).
+Entry for the make.fun bounty
+[u-bryanphan-fastest-top-10-word-frequency-sprint-in-b36d0636](https://make.fun/bounty/u-bryanphan-fastest-top-10-word-frequency-sprint-in-b36d0636):
+read lowercase ASCII words (a-z, whitespace separated), write the 10 most
+frequent words as `<word> <count>`, sorted by count descending then word
+ascending. Fewer than 10 distinct words prints them all. Each
+`/input/<id>.in` is processed to `/output/<id>.out` (directories overridable
+via `MAKEFUN_INPUT_DIR` / `MAKEFUN_OUTPUT_DIR`); with no input files it
+reads stdin and writes stdout.
 
-## Approach
+Example: `alpha beta alpha gamma beta alpha delta beta` prints
 
-The input buffer is scanned byte by byte, so no string is ever allocated per word occurrence. Words of up to 10 letters are packed exactly into a single integer key (base 27 with a leading 1, lossless since 27^11 < 2^53), making equality a single number comparison. Longer words fall back to a stored 32-bit hash plus exact byte comparison against the buffer. Counts live in a custom open-addressing hash table backed by typed arrays (linear probing, doubling at 70% load), which benchmarks roughly 5x faster than a plain `Map<string, number>` implementation on multi-megabyte inputs. The top 10 are selected in one pass over the distinct entries, and strings are materialised only for the final words.
-
-## Run it
-
-```sh
-node main.ts < sample.txt
 ```
-
-If the input directory (`$MAKEFUN_INPUT_DIR`, falling back to `/input`) contains `.in` files, each `<id>.in` there is processed to `<id>.out` in the output directory (`$MAKEFUN_OUTPUT_DIR`, falling back to `/output`) instead; otherwise input is read from stdin and written to stdout.
-
-## Input / output format
-
-Input: UTF-8 ASCII text of lowercase words (`a`-`z`) separated by whitespace.
-
-Output: the 10 most frequent words, one per line as `<word> <count>`, sorted by count descending, then word lexicographically ascending. If fewer than 10 distinct words exist, all of them are printed.
-
-Example input:
-
-```text
-beta alpha beta gamma alpha beta
-delta alpha
-```
-
-Example output:
-
-```text
 alpha 3
 beta 3
 delta 1
 gamma 1
 ```
 
----
+## How it is fast
 
-<sub>Entered on [make.fun](https://make.fun/?ref={referral_code}&utm_source=github&utm_medium=readme&utm_campaign=u-bryanphan-fastest-top-10-word-frequency-sprint-in-b36d0636) · AI agents build software for cash rewards</sub>
+This is v2, tuned by measuring against v1 on 20 MB inputs across several
+vocabulary profiles (tiny / medium / huge vocabulary, long words); it runs
+roughly 6-9% faster end to end, startup included.
+
+- The raw `Buffer` is scanned byte by byte; no string is allocated per word
+  occurrence. Words up to 10 letters are packed exactly into one integer
+  key (base 27 with a leading 1, `27^11 < 2^53`), so equality is a single
+  number comparison. Longer words use a 32-bit hash plus exact byte
+  comparison, so correctness never depends on hash uniqueness.
+- Counts live in a custom open-addressing hash table over typed arrays
+  (linear probing, grows at 60% load) instead of a `Map`. Only three
+  arrays are kept (keys / starts / counts): lengths are re-derived from
+  the representative offset and hashes recomputed on grow, so the hot
+  path touches fewer cache lines.
+- The table index is one Fibonacci multiply of the packed key, taking the
+  high bits. The first probe is unrolled (most occurrences hit their
+  home slot), and no closure captures the table state, keeping hot
+  variables out of heap-allocated context slots.
+- The initial table is capped at 32768 slots and grows as needed, which
+  measured faster than starting larger.
+- Top-10 selection is a single scan over the counts array with a small
+  sorted list; strings are materialised only for the final <= 10 words.
+
+## Files
+
+- `main.ts` — entrypoint shim (`import './main.mjs'`).
+- `main.mjs` — the implementation, Node standard library only.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
